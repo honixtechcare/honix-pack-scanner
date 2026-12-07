@@ -13,7 +13,7 @@
 <div class="top">HONIX PACK · SCANNER</div>
 <main class="wrap"><section class="panel">
 <b id="heading">Barcode scanner</b>
-<p class="muted">Position the barcode inside the green frame. Check that it is clearly visible, then tap SCAN BARCODE. The camera preview will remain idle until you press the button.</p>
+
 <div class="video-wrap"><video id="video" class="video" autoplay muted playsinline></video><div class="aim"></div></div>
 <div id="status" class="status">Starting camera preview…</div>
 <button id="scanBtn" class="btn" type="button" disabled>STARTING CAMERA…</button>
@@ -27,9 +27,9 @@ const returnOrigin=params.get('returnOrigin')||'';
 const statusEl=document.getElementById('status');
 const video=document.getElementById('video');
 const scanBtn=document.getElementById('scanBtn');
-let previewStream=null,reader=null,scanning=false,finished=false;
+let previewStream=null,reader=null,scanControls=null,scanning=false,finished=false;
 document.getElementById('heading').textContent=mode==='order'?'Scan shipping label':'Scan product barcode';
-function stopReader(){if(reader){try{reader.reset()}catch(e){}reader=null}}
+function stopReader(){if(scanControls){try{scanControls.stop()}catch(e){}scanControls=null}if(reader){try{reader.reset()}catch(e){}reader=null}}
 function stopAll(){stopReader();if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null}video.srcObject=null}
 function showError(message){statusEl.textContent=message;statusEl.classList.add('error');scanBtn.disabled=false;scanBtn.textContent='TRY AGAIN'}
 async function startPreview(){
@@ -49,20 +49,34 @@ async function startPreview(){
 }
 function send(value){if(finished)return;finished=true;scanning=false;statusEl.classList.remove('error');statusEl.classList.add('success');statusEl.textContent='Barcode captured: '+value;scanBtn.disabled=true;scanBtn.textContent='SCANNED';stopAll();if(window.opener&&!window.opener.closed&&returnOrigin){window.opener.postMessage({type:'HONIX_PACK_BARCODE',token:token,mode:mode,value:String(value)},returnOrigin);statusEl.textContent='Barcode sent to HONIX PACK. You can return to the packing tab.';setTimeout(()=>window.close(),900)}else{statusEl.textContent='No HONIX PACK window found. Return to HONIX PACK and try again.'}}
 async function scanOnce(){
-  if(scanning||finished||!previewStream)return;
-  scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';statusEl.classList.remove('error');statusEl.textContent='Reading barcode… Keep it steady inside the green frame.';
+  if(scanning||finished)return;
+  scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';
+  statusEl.classList.remove('error');statusEl.textContent='Scanning… Hold the barcode steady inside the green frame.';
+  // Release the preview stream before ZXing opens the camera for decoding.
+  if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null;}
   try{
     reader=new ZXing.BrowserMultiFormatReader();
-    const result=await reader.decodeFromVideoElement(video);
-    if(result)send(result.getText());
-    else throw new Error('No barcode detected. Reposition it and try again.');
+    // Continuous callback scanning is intentional: decoding starts only after
+    // the employee presses the button, then stops immediately on first result.
+    const devices=await navigator.mediaDevices.enumerateDevices();
+    const cameras=devices.filter(d=>d.kind==='videoinput');
+    const rear=cameras.find(d=>/back|rear|environment|world/i.test(d.label));
+    const deviceId=rear?rear.deviceId:undefined;
+    scanControls=await reader.decodeFromVideoDevice(deviceId,video,(result,err,controls)=>{
+      if(result){
+        if(controls){try{controls.stop()}catch(e){}}
+        send(result.getText());
+      }
+    });
   }catch(e){
     if(finished)return;
-    stopReader();scanning=false;scanBtn.disabled=false;scanBtn.textContent='SCAN AGAIN';statusEl.classList.remove('error');
-    statusEl.textContent='No barcode captured. Make sure the barcode is inside the green frame, in focus and well lit, then tap SCAN AGAIN.';
+    stopReader();scanning=false;
+    statusEl.classList.add('error');
+    statusEl.textContent='Could not start barcode scanning: '+((e&&e.message)||String(e));
+    scanBtn.disabled=false;scanBtn.textContent='TRY SCAN AGAIN';
   }
 }
-scanBtn.addEventListener('click',scanOnce);
+scanBtn.addEventListener('click',()=>{if(!scanning&&!finished)scanOnce()});
 window.addEventListener('pagehide',stopAll);
 startPreview();
 </script>
