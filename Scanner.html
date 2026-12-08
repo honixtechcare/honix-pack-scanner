@@ -68,11 +68,28 @@ function send(value){
 async function scanOnce(){
   if(scanning||finished)return;
   scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';
-  statusEl.classList.remove('error');statusEl.textContent='Scanning… Hold the barcode steady inside the green frame.';
+  statusEl.classList.remove('error');statusEl.textContent=mode==='awb'?'Scanning courier AWB… Keep the full barcode inside the green frame. Move slightly closer if it is a long barcode.':'Scanning… Hold the barcode steady inside the green frame.';
   // Release the preview stream before ZXing opens the camera for decoding.
   if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null;}
   try{
-    reader=new ZXing.BrowserMultiFormatReader();
+    // Explicitly enable common courier-label symbologies and slower, more thorough decoding.
+    const hints=new Map();
+    hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[
+      ZXing.BarcodeFormat.CODE_128,
+      ZXing.BarcodeFormat.CODE_39,
+      ZXing.BarcodeFormat.CODE_93,
+      ZXing.BarcodeFormat.ITF,
+      ZXing.BarcodeFormat.CODABAR,
+      ZXing.BarcodeFormat.EAN_13,
+      ZXing.BarcodeFormat.EAN_8,
+      ZXing.BarcodeFormat.UPC_A,
+      ZXing.BarcodeFormat.UPC_E,
+      ZXing.BarcodeFormat.QR_CODE,
+      ZXing.BarcodeFormat.DATA_MATRIX,
+      ZXing.BarcodeFormat.PDF_417
+    ]);
+    reader=new ZXing.BrowserMultiFormatReader(hints,250);
     // Decoding starts only after the employee presses the button and stops on first result.
     const devices=await navigator.mediaDevices.enumerateDevices();
     const cameras=devices.filter(d=>d.kind==='videoinput');
