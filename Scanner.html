@@ -72,24 +72,9 @@ async function scanOnce(){
   // Release the preview stream before ZXing opens the camera for decoding.
   if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null;}
   try{
-    // Explicitly enable common courier-label symbologies and slower, more thorough decoding.
-    const hints=new Map();
-    hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[
-      ZXing.BarcodeFormat.CODE_128,
-      ZXing.BarcodeFormat.CODE_39,
-      ZXing.BarcodeFormat.CODE_93,
-      ZXing.BarcodeFormat.ITF,
-      ZXing.BarcodeFormat.CODABAR,
-      ZXing.BarcodeFormat.EAN_13,
-      ZXing.BarcodeFormat.EAN_8,
-      ZXing.BarcodeFormat.UPC_A,
-      ZXing.BarcodeFormat.UPC_E,
-      ZXing.BarcodeFormat.QR_CODE,
-      ZXing.BarcodeFormat.DATA_MATRIX,
-      ZXing.BarcodeFormat.PDF_417
-    ]);
-    reader=new ZXing.BrowserMultiFormatReader(hints,250);
+    // Keep the original, proven ZXing decoder configuration.
+    // The previous custom hint list caused regressions on some devices.
+    reader=new ZXing.BrowserMultiFormatReader();
     // Decoding starts only after the employee presses the button and stops on first result.
     const devices=await navigator.mediaDevices.enumerateDevices();
     const cameras=devices.filter(d=>d.kind==='videoinput');
