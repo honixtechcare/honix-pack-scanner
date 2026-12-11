@@ -30,11 +30,11 @@
 const params=new URLSearchParams(location.search),token=params.get('token')||'',mode=params.get('mode')||'barcode',returnOrigin=params.get('returnOrigin')||'';
 const statusEl=document.getElementById('status'),video=document.getElementById('video'),scanBtn=document.getElementById('scanBtn');
 const zoomWrap=document.getElementById('zoomWrap'),zoomSlider=document.getElementById('zoomSlider'),zoomValue=document.getElementById('zoomValue'),torchBtn=document.getElementById('torchBtn');
-let previewStream=null,reader=null,scanning=false,finished=false,activeTrack=null,zoomSupported=false,torchSupported=false,torchOn=false;
+let previewStream=null,reader=null,scanControls=null,scanning=false,finished=false,activeTrack=null,zoomSupported=false,torchSupported=false,torchOn=false;
 const scannerConfig={order:{app:'HONIX AWB',heading:'Scan shipping label',sent:'Barcode sent to HONIX AWB.'},awb:{app:'HONIX AWB',heading:'Scan courier AWB',sent:'AWB barcode sent to HONIX AWB.'},sku:{app:'HONIX PACK',heading:'Scan product barcode',sent:'Barcode sent to HONIX PACK.'},barcode:{app:'HONIX PACK',heading:'Scan barcode',sent:'Barcode sent to HONIX PACK.'}};
 const config=scannerConfig[mode]||{app:'HONIX PACK',heading:'Scan barcode',sent:'Barcode sent to HONIX PACK.'};
 document.getElementById('topTitle').textContent=config.app+' · SCANNER';document.getElementById('heading').textContent=config.heading;
-function stopReader(){if(reader){try{reader.reset()}catch(e){}reader=null}}
+function stopReader(){if(scanControls){try{scanControls.stop()}catch(e){}scanControls=null}if(reader){try{reader.reset()}catch(e){}reader=null}}
 function stopAll(){stopReader();if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null}activeTrack=null;video.srcObject=null}
 function showError(message){statusEl.textContent=message;statusEl.classList.add('error');scanBtn.disabled=false;scanBtn.textContent='TRY AGAIN'}
 async function startPreview(){
@@ -61,14 +61,46 @@ function send(value){
  if(window.opener&&!window.opener.closed&&returnOrigin){window.opener.postMessage({type:'HONIX_PACK_BARCODE',token:token,mode:mode,value:String(value)},returnOrigin);statusEl.textContent=config.sent+' You can return to the previous tab.';setTimeout(()=>window.close(),900)}
  else statusEl.textContent='No receiving HONIX app window found. Return to the app and try again.';
 }
-function scanOnce(){
- if(scanning||finished)return;if(!previewStream||!video.srcObject){showError('Camera stream is not active. Tap TRY AGAIN to restart the camera.');return}
- scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';statusEl.classList.remove('error');statusEl.textContent=mode==='awb'?'Scanning courier AWB… Keep the full barcode inside the green frame.':'Scanning… Hold the barcode steady inside the green frame.';
+async function scanOnce(){
+ if(scanning||finished)return;
+ scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';
+ statusEl.classList.remove('error');
+ statusEl.textContent=mode==='awb'?'Scanning courier AWB… Keep the full barcode inside the green frame.':'Scanning… Hold the barcode steady inside the green frame.';
+ // Use the original, proven ZXing camera-decoding path. The preview stream
+ // is released first because ZXing opens its own stream for decoding.
+ if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null;activeTrack=null;video.srcObject=null;}
  try{
-  // Decode from the existing preview stream; do not close/reopen the camera.
   reader=new ZXing.BrowserMultiFormatReader();
-  reader.decodeFromVideoElementContinuously(video,(result,err)=>{if(result)send(result.getText())});
- }catch(e){if(finished)return;stopReader();scanning=false;statusEl.classList.add('error');statusEl.textContent='Could not start barcode scanning: '+((e&&e.message)||String(e));scanBtn.disabled=false;scanBtn.textContent='TRY SCAN AGAIN'}
+  const devices=await navigator.mediaDevices.enumerateDevices();
+  const cameras=devices.filter(d=>d.kind==='videoinput');
+  const rear=cameras.find(d=>/back|rear|environment|world/i.test(d.label));
+  const deviceId=rear?rear.deviceId:undefined;
+  scanControls=await reader.decodeFromVideoDevice(deviceId,video,(result,err,controls)=>{
+   if(result){
+    if(controls){try{controls.stop()}catch(e){}}
+    send(result.getText());
+   }
+  });
+  // Apply focus/zoom/torch enhancements to the actual decoding camera stream
+  // after ZXing has opened it, where the browser exposes those capabilities.
+  const track=video.srcObject&&video.srcObject.getVideoTracks?video.srcObject.getVideoTracks()[0]:null;
+  if(track){
+   activeTrack=track;
+   if(track.getCapabilities){
+    let caps={};try{caps=track.getCapabilities()}catch(e){}
+    if(caps.focusMode&&caps.focusMode.includes('continuous'))try{await track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+    if(caps.zoom&&Number(caps.zoom.max)>Number(caps.zoom.min)){
+     zoomSupported=true;zoomSlider.min=String(caps.zoom.min);zoomSlider.max=String(caps.zoom.max);zoomSlider.step=String(caps.zoom.step||0.1);zoomSlider.value=String(caps.zoom.min);zoomValue.textContent=Number(caps.zoom.min).toFixed(1)+'×';zoomWrap.classList.remove('hidden');
+    }
+    if(caps.torch){torchSupported=true;torchBtn.classList.remove('hidden')}
+   }
+  }
+ }catch(e){
+  if(finished)return;
+  stopReader();scanning=false;statusEl.classList.add('error');
+  statusEl.textContent='Could not start barcode scanning: '+((e&&e.message)||String(e));
+  scanBtn.disabled=false;scanBtn.textContent='TRY SCAN AGAIN';
+ }
 }
 scanBtn.addEventListener('click',()=>{if(!scanning&&!finished){if(!previewStream)startPreview();else scanOnce()}});
 window.addEventListener('pagehide',stopAll);startPreview();
