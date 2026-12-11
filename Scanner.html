@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#102b46">
 <title>HONIX Scanner</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#18212b;font:16px system-ui,-apple-system,Segoe UI,sans-serif}.top{background:#102b46;color:#fff;padding:16px 18px;font-weight:800;font-size:20px}.wrap{max-width:600px;margin:auto;padding:16px}.panel{background:#fff;border:1px solid #dce2e8;border-radius:16px;padding:16px;margin-bottom:14px}.muted{font-size:13px;color:#65717e;line-height:1.45}.video-wrap{position:relative;background:#111;border-radius:12px;overflow:hidden;margin:12px 0;min-height:260px}.video{display:block;width:100%;height:min(62vh,520px);min-height:260px;object-fit:cover;background:#111}.aim{position:absolute;left:12%;right:12%;top:35%;height:30%;border:3px solid #32d583;border-radius:12px;box-shadow:0 0 0 999px #0002;pointer-events:none}.aim:after{content:'ALIGN BARCODE HERE';position:absolute;left:0;right:0;bottom:-30px;text-align:center;color:#fff;font-size:11px;font-weight:800;letter-spacing:1px;text-shadow:0 1px 3px #000}.btn{width:100%;border:0;border-radius:11px;padding:15px;font-size:16px;font-weight:750;background:#102b46;color:white;cursor:pointer}.btn:disabled{opacity:.55}.status{padding:12px;border-radius:10px;background:#e9eef3;margin:10px 0;line-height:1.4;font-size:14px}.error{background:#ffebeb;color:#a21b1b}.success{background:#e6f7ed;color:#126337}.hidden{display:none}
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#18212b;font:16px system-ui,-apple-system,Segoe UI,sans-serif}.top{background:#102b46;color:#fff;padding:16px 18px;font-weight:800;font-size:20px}.wrap{max-width:600px;margin:auto;padding:16px}.panel{background:#fff;border:1px solid #dce2e8;border-radius:16px;padding:16px;margin-bottom:14px}.muted{font-size:13px;color:#65717e;line-height:1.45}.video-wrap{position:relative;background:#111;border-radius:12px;overflow:hidden;margin:12px 0;min-height:260px}.video{display:block;width:100%;height:min(62vh,520px);min-height:260px;object-fit:contain;background:#111}.aim{position:absolute;left:5%;right:5%;top:39%;height:22%;border:3px solid #32d583;border-radius:10px;box-shadow:0 0 0 999px #0002;pointer-events:none}.aim:after{content:'ALIGN FULL BARCODE INSIDE';position:absolute;left:0;right:0;bottom:-27px;text-align:center;color:#fff;font-size:11px;font-weight:800;letter-spacing:1px;text-shadow:0 1px 3px #000}.controls{display:flex;gap:10px;align-items:center;margin:10px 0}.zoom-wrap{flex:1;min-width:0}.zoom-head{display:flex;justify-content:space-between;font-size:12px;color:#65717e;margin-bottom:4px}input[type=range]{width:100%;accent-color:#102b46}.small-btn{border:1px solid #cbd5df;border-radius:10px;padding:10px 13px;background:#fff;color:#102b46;font-weight:750;white-space:nowrap}.small-btn:disabled{opacity:.45}.btn{width:100%;border:0;border-radius:11px;padding:15px;font-size:16px;font-weight:750;background:#102b46;color:white;cursor:pointer}.btn:disabled{opacity:.55}.status{padding:12px;border-radius:10px;background:#e9eef3;margin:10px 0;line-height:1.4;font-size:14px}.error{background:#ffebeb;color:#a21b1b}.success{background:#e6f7ed;color:#126337}.hidden{display:none}
 </style>
 </head>
 <body>
@@ -14,85 +14,64 @@
 <main class="wrap"><section class="panel">
 <b id="heading">Barcode scanner</b>
 <div class="video-wrap"><video id="video" class="video" autoplay muted playsinline></video><div class="aim"></div></div>
+<div class="controls">
+  <div class="zoom-wrap hidden" id="zoomWrap">
+    <div class="zoom-head"><span>Camera zoom</span><span id="zoomValue">1.0×</span></div>
+    <input id="zoomSlider" type="range" min="1" max="1" step="0.1" value="1" aria-label="Camera zoom">
+  </div>
+  <button id="torchBtn" class="small-btn hidden" type="button">TURN FLASH ON</button>
+</div>
+<div class="muted">Keep the phone a little farther away and use the zoom slider if the barcode looks small. Keep the complete barcode and its edges inside the green guide.</div>
 <div id="status" class="status">Starting camera preview…</div>
 <button id="scanBtn" class="btn" type="button" disabled>STARTING CAMERA…</button>
 </section></main>
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
-const params=new URLSearchParams(location.search);
-const token=params.get('token')||'';
-const mode=params.get('mode')||'barcode';
-const returnOrigin=params.get('returnOrigin')||'';
-const statusEl=document.getElementById('status');
-const video=document.getElementById('video');
-const scanBtn=document.getElementById('scanBtn');
-let previewStream=null,reader=null,scanControls=null,scanning=false,finished=false;
-const scannerConfig={
-  order:{app:'HONIX AWB',heading:'Scan shipping label',sent:'Barcode sent to HONIX AWB.'},
-  awb:{app:'HONIX AWB',heading:'Scan courier AWB',sent:'AWB barcode sent to HONIX AWB.'},
-  sku:{app:'HONIX PACK',heading:'Scan product barcode',sent:'Barcode sent to HONIX PACK.'},
-  barcode:{app:'HONIX PACK',heading:'Scan barcode',sent:'Barcode sent to HONIX PACK.'}
-};
+const params=new URLSearchParams(location.search),token=params.get('token')||'',mode=params.get('mode')||'barcode',returnOrigin=params.get('returnOrigin')||'';
+const statusEl=document.getElementById('status'),video=document.getElementById('video'),scanBtn=document.getElementById('scanBtn');
+const zoomWrap=document.getElementById('zoomWrap'),zoomSlider=document.getElementById('zoomSlider'),zoomValue=document.getElementById('zoomValue'),torchBtn=document.getElementById('torchBtn');
+let previewStream=null,reader=null,scanning=false,finished=false,activeTrack=null,zoomSupported=false,torchSupported=false,torchOn=false;
+const scannerConfig={order:{app:'HONIX AWB',heading:'Scan shipping label',sent:'Barcode sent to HONIX AWB.'},awb:{app:'HONIX AWB',heading:'Scan courier AWB',sent:'AWB barcode sent to HONIX AWB.'},sku:{app:'HONIX PACK',heading:'Scan product barcode',sent:'Barcode sent to HONIX PACK.'},barcode:{app:'HONIX PACK',heading:'Scan barcode',sent:'Barcode sent to HONIX PACK.'}};
 const config=scannerConfig[mode]||{app:'HONIX PACK',heading:'Scan barcode',sent:'Barcode sent to HONIX PACK.'};
-document.getElementById('topTitle').textContent=config.app+' · SCANNER';
-document.getElementById('heading').textContent=config.heading;
-function stopReader(){if(scanControls){try{scanControls.stop()}catch(e){}scanControls=null}if(reader){try{reader.reset()}catch(e){}reader=null}}
-function stopAll(){stopReader();if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null}video.srcObject=null}
+document.getElementById('topTitle').textContent=config.app+' · SCANNER';document.getElementById('heading').textContent=config.heading;
+function stopReader(){if(reader){try{reader.reset()}catch(e){}reader=null}}
+function stopAll(){stopReader();if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null}activeTrack=null;video.srcObject=null}
 function showError(message){statusEl.textContent=message;statusEl.classList.add('error');scanBtn.disabled=false;scanBtn.textContent='TRY AGAIN'}
 async function startPreview(){
-  try{
-    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera is unavailable. Open this page in Chrome over HTTPS.');
-    if(!window.ZXing)throw new Error('Barcode scanner library did not load. Check internet and refresh.');
-    const devices=await navigator.mediaDevices.enumerateDevices();
-    const cameras=devices.filter(d=>d.kind==='videoinput');
-    let constraints={audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}};
-    if(cameras.length){const rear=cameras.find(d=>/back|rear|environment|world/i.test(d.label));if(rear)constraints.video={deviceId:{exact:rear.deviceId},width:{ideal:1280},height:{ideal:720}}}
-    previewStream=await navigator.mediaDevices.getUserMedia(constraints);
-    video.srcObject=previewStream;
-    await video.play();
-    statusEl.classList.remove('error');statusEl.textContent='Camera ready. Position the correct barcode in the green frame, then tap SCAN BARCODE.';
-    scanBtn.disabled=false;scanBtn.textContent='SCAN BARCODE';
-  }catch(e){showError(e&&e.name==='NotAllowedError'?'Camera permission denied. Allow camera access for this GitHub Pages website in Chrome site settings.':(e&&e.message)||String(e))}
+ try{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera is unavailable. Open this page in Chrome over HTTPS.');
+  if(!window.ZXing)throw new Error('Barcode scanner library did not load. Check internet and refresh.');
+  previewStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}}});
+  activeTrack=previewStream.getVideoTracks()[0]||null;video.srcObject=previewStream;await video.play();
+  if(activeTrack&&activeTrack.getCapabilities){
+   let caps={};try{caps=activeTrack.getCapabilities()}catch(e){}
+   if(caps.focusMode&&caps.focusMode.includes('continuous'))try{await activeTrack.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+   if(caps.zoom&&Number(caps.zoom.max)>Number(caps.zoom.min)){
+    zoomSupported=true;zoomSlider.min=String(caps.zoom.min);zoomSlider.max=String(caps.zoom.max);zoomSlider.step=String(caps.zoom.step||0.1);zoomSlider.value=String(caps.zoom.min);zoomValue.textContent=Number(caps.zoom.min).toFixed(1)+'×';zoomWrap.classList.remove('hidden');
+   }
+   if(caps.torch){torchSupported=true;torchBtn.classList.remove('hidden')}
+  }
+  statusEl.classList.remove('error');statusEl.textContent='Camera ready. Tap SCAN BARCODE. Use zoom if the barcode looks small.';scanBtn.disabled=false;scanBtn.textContent='SCAN BARCODE';
+ }catch(e){showError(e&&e.name==='NotAllowedError'?'Camera permission denied. Allow camera access for this GitHub Pages website in Chrome site settings.':(e&&e.message)||String(e))}
 }
+zoomSlider.addEventListener('input',async()=>{if(!activeTrack||!zoomSupported)return;const z=Number(zoomSlider.value);try{await activeTrack.applyConstraints({advanced:[{zoom:z}]});zoomValue.textContent=z.toFixed(1)+'×'}catch(e){statusEl.textContent='This phone does not support camera zoom control.'}});
+torchBtn.addEventListener('click',async()=>{if(!activeTrack||!torchSupported)return;try{torchOn=!torchOn;await activeTrack.applyConstraints({advanced:[{torch:torchOn}]});torchBtn.textContent=torchOn?'TURN FLASH OFF':'TURN FLASH ON'}catch(e){torchOn=false;statusEl.textContent='Flashlight control is not available on this camera.'}});
 function send(value){
-  if(finished)return;
-  finished=true;scanning=false;statusEl.classList.remove('error');statusEl.classList.add('success');statusEl.textContent='Barcode captured: '+value;scanBtn.disabled=true;scanBtn.textContent='SCANNED';stopAll();
-  if(window.opener&&!window.opener.closed&&returnOrigin){
-    window.opener.postMessage({type:'HONIX_PACK_BARCODE',token:token,mode:mode,value:String(value)},returnOrigin);
-    statusEl.textContent=config.sent+' You can return to the previous tab.';
-    setTimeout(()=>window.close(),900);
-  }else{
-    statusEl.textContent='No receiving HONIX app window found. Return to the app and try again.';
-  }
+ if(finished)return;finished=true;scanning=false;statusEl.classList.remove('error');statusEl.classList.add('success');statusEl.textContent='Barcode captured: '+value;scanBtn.disabled=true;scanBtn.textContent='SCANNED';stopAll();
+ if(window.opener&&!window.opener.closed&&returnOrigin){window.opener.postMessage({type:'HONIX_PACK_BARCODE',token:token,mode:mode,value:String(value)},returnOrigin);statusEl.textContent=config.sent+' You can return to the previous tab.';setTimeout(()=>window.close(),900)}
+ else statusEl.textContent='No receiving HONIX app window found. Return to the app and try again.';
 }
-async function scanOnce(){
-  if(scanning||finished)return;
-  scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';
-  statusEl.classList.remove('error');statusEl.textContent=mode==='awb'?'Scanning courier AWB… Keep the full barcode inside the green frame. Move slightly closer if it is a long barcode.':'Scanning… Hold the barcode steady inside the green frame.';
-  // Release the preview stream before ZXing opens the camera for decoding.
-  if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null;}
-  try{
-    // Keep the original, proven ZXing decoder configuration.
-    // The previous custom hint list caused regressions on some devices.
-    reader=new ZXing.BrowserMultiFormatReader();
-    // Decoding starts only after the employee presses the button and stops on first result.
-    const devices=await navigator.mediaDevices.enumerateDevices();
-    const cameras=devices.filter(d=>d.kind==='videoinput');
-    const rear=cameras.find(d=>/back|rear|environment|world/i.test(d.label));
-    const deviceId=rear?rear.deviceId:undefined;
-    scanControls=await reader.decodeFromVideoDevice(deviceId,video,(result,err,controls)=>{
-      if(result){if(controls){try{controls.stop()}catch(e){}}send(result.getText());}
-    });
-  }catch(e){
-    if(finished)return;
-    stopReader();scanning=false;statusEl.classList.add('error');
-    statusEl.textContent='Could not start barcode scanning: '+((e&&e.message)||String(e));
-    scanBtn.disabled=false;scanBtn.textContent='TRY SCAN AGAIN';
-  }
+function scanOnce(){
+ if(scanning||finished)return;if(!previewStream||!video.srcObject){showError('Camera stream is not active. Tap TRY AGAIN to restart the camera.');return}
+ scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';statusEl.classList.remove('error');statusEl.textContent=mode==='awb'?'Scanning courier AWB… Keep the full barcode inside the green frame.':'Scanning… Hold the barcode steady inside the green frame.';
+ try{
+  // Decode from the existing preview stream; do not close/reopen the camera.
+  reader=new ZXing.BrowserMultiFormatReader();
+  reader.decodeFromVideoElementContinuously(video,(result,err)=>{if(result)send(result.getText())});
+ }catch(e){if(finished)return;stopReader();scanning=false;statusEl.classList.add('error');statusEl.textContent='Could not start barcode scanning: '+((e&&e.message)||String(e));scanBtn.disabled=false;scanBtn.textContent='TRY SCAN AGAIN'}
 }
-scanBtn.addEventListener('click',()=>{if(!scanning&&!finished)scanOnce()});
-window.addEventListener('pagehide',stopAll);
-startPreview();
+scanBtn.addEventListener('click',()=>{if(!scanning&&!finished){if(!previewStream)startPreview();else scanOnce()}});
+window.addEventListener('pagehide',stopAll);startPreview();
 </script>
 </body>
 </html>
