@@ -107,35 +107,14 @@ function send(value){
 }
 async function scanOnce(){
   if(scanning||finished)return;
-  scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';statusEl.classList.remove('error');statusEl.textContent='Scanning… hold barcode steady.';
+  scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';
+  statusEl.classList.remove('error');statusEl.textContent=mode==='awb'?'Scanning courier AWB… Keep the full barcode inside the green frame. Move slightly closer if it is a long barcode.':'Scanning… Hold the barcode steady inside the green frame.';
+  // Release the preview stream before ZXing opens the camera for decoding.
   if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null;}
   try{
-    // Keep broad barcode support and ask ZXing to spend more effort on 1D logistics labels.
-    // This includes Code 128 (common on courier AWBs), ITF, Code 39/93, Codabar,
-    // UPC/EAN and the existing 2D formats used by HONIX PACK.
-    const hints=new Map();
-    hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-    const supportedFormats=[
-      ZXing.BarcodeFormat.CODE_128,
-      ZXing.BarcodeFormat.CODE_39,
-      ZXing.BarcodeFormat.CODE_93,
-      ZXing.BarcodeFormat.CODABAR,
-      ZXing.BarcodeFormat.ITF,
-      ZXing.BarcodeFormat.EAN_13,
-      ZXing.BarcodeFormat.EAN_8,
-      ZXing.BarcodeFormat.UPC_A,
-      ZXing.BarcodeFormat.UPC_E,
-      ZXing.BarcodeFormat.UPC_EAN_EXTENSION,
-      ZXing.BarcodeFormat.RSS_14,
-      ZXing.BarcodeFormat.RSS_EXPANDED,
-      ZXing.BarcodeFormat.QR_CODE,
-      ZXing.BarcodeFormat.DATA_MATRIX,
-      ZXing.BarcodeFormat.AZTEC,
-      ZXing.BarcodeFormat.PDF_417,
-      ZXing.BarcodeFormat.MAXICODE
-    ].filter(format=>format!==undefined);
-    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,supportedFormats);
-    reader=new ZXing.BrowserMultiFormatReader(hints);
+    // Use the original proven ZXing decoder configuration. ZXing's default
+    // MultiFormatReader already includes Code 128 and other common formats.
+    reader=new ZXing.BrowserMultiFormatReader();
     const devices=await navigator.mediaDevices.enumerateDevices();
     const cameras=devices.filter(d=>d.kind==='videoinput');
     const rear=cameras.find(d=>/back|rear|environment|world/i.test(d.label));
@@ -145,8 +124,10 @@ async function scanOnce(){
     });
     configureZoom();if(zoomSupported)applyZoom();
   }catch(e){
-    if(finished)return;stopReader();scanning=false;statusEl.classList.add('error');
-    statusEl.textContent='Scanner error: '+((e&&e.message)||String(e));scanBtn.disabled=false;scanBtn.textContent='TRY AGAIN';
+    if(finished)return;
+    stopReader();scanning=false;statusEl.classList.add('error');
+    statusEl.textContent='Could not start barcode scanning: '+((e&&e.message)||String(e));
+    scanBtn.disabled=false;scanBtn.textContent='TRY SCAN AGAIN';
   }
 }
 scanBtn.addEventListener('click',()=>{if(!scanning&&!finished)scanOnce()});
