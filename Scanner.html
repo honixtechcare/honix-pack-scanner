@@ -110,7 +110,32 @@ async function scanOnce(){
   scanning=true;scanBtn.disabled=true;scanBtn.textContent='SCANNING…';statusEl.classList.remove('error');statusEl.textContent='Scanning… hold barcode steady.';
   if(previewStream){previewStream.getTracks().forEach(t=>{try{t.stop()}catch(e){}});previewStream=null;}
   try{
-    reader=new ZXing.BrowserMultiFormatReader();
+    // Keep broad barcode support and ask ZXing to spend more effort on 1D logistics labels.
+    // This includes Code 128 (common on courier AWBs), ITF, Code 39/93, Codabar,
+    // UPC/EAN and the existing 2D formats used by HONIX PACK.
+    const hints=new Map();
+    hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+    const supportedFormats=[
+      ZXing.BarcodeFormat.CODE_128,
+      ZXing.BarcodeFormat.CODE_39,
+      ZXing.BarcodeFormat.CODE_93,
+      ZXing.BarcodeFormat.CODABAR,
+      ZXing.BarcodeFormat.ITF,
+      ZXing.BarcodeFormat.EAN_13,
+      ZXing.BarcodeFormat.EAN_8,
+      ZXing.BarcodeFormat.UPC_A,
+      ZXing.BarcodeFormat.UPC_E,
+      ZXing.BarcodeFormat.UPC_EAN_EXTENSION,
+      ZXing.BarcodeFormat.RSS_14,
+      ZXing.BarcodeFormat.RSS_EXPANDED,
+      ZXing.BarcodeFormat.QR_CODE,
+      ZXing.BarcodeFormat.DATA_MATRIX,
+      ZXing.BarcodeFormat.AZTEC,
+      ZXing.BarcodeFormat.PDF_417,
+      ZXing.BarcodeFormat.MAXICODE
+    ].filter(format=>format!==undefined);
+    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,supportedFormats);
+    reader=new ZXing.BrowserMultiFormatReader(hints);
     const devices=await navigator.mediaDevices.enumerateDevices();
     const cameras=devices.filter(d=>d.kind==='videoinput');
     const rear=cameras.find(d=>/back|rear|environment|world/i.test(d.label));
